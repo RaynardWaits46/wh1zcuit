@@ -1,6 +1,6 @@
-# Whizcuit
+# Wh1zcuit
 
-WH1ZW1T's defense and SOC-focused custom firmware for the Xteink X4C e-ink device, built on CrossPoint. Whizcuit is an independent project and isn't affiliated with Biscuit or CrossPoint.
+WH1ZW1T's defense and SOC-focused custom firmware for the Xteink X4C e-ink device, built on CrossPoint. Wh1zcuit is an independent project and isn't affiliated with Biscuit or CrossPoint.
 
 Most ESP32 "hacker gadget" firmware leans offensive: deauthers, evil twins, beacon spam. I went the other way. This build turns the X4C into a blue-team pocket tool for detection, personal security, and network diagnostics. It ships no attack tools. If you spend your day defending networks instead of attacking them, this is the loadout for that.
 
