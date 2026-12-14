@@ -226,6 +226,18 @@ Not covered by host tests: real NVS readback and real SD folder listing. Those a
 | Dev `x4c` on the reader: hold Down, press Power | SD firmware picker opens | Pass. The picker has no way back out (it replaces startup routing); power-cycle to leave. Dev builds only. |
 | Release candidate on the reader: Settings, and Down + Power | No SD item; normal boot | Pass on `x4c-gh_release` at `bfcc24d1`, installed from flasher candidate `flash-fwbfcc24d1-sitef8a6f547` (Ian, Dec 13). Still absent after an erase-checked install. App0 read-back matched the shipped app (`f76d950f…339f`). |
 
+### Attack tools removed from the public build, Dec 13, 2026
+
+Deauther, Captive Portal, and the BLE Spam and BLE Beacon placeholders were deleted, along with their strings, their test, and the raw-frame Wi-Fi helper only the Deauther used. Host Scanner stays. The full version is archived privately.
+
+| Check | Expected | Result |
+|-------|----------|--------|
+| `x4c` and `x4c-gh_release` ELFs: `nm -C` for `DeautherActivity`, `CaptivePortal`, `transmitRawFrameAtChannel`, `esp_wifi_80211_tx` | None | None in either; `HostScannerActivity` present in both |
+| `pio check` on both envs, fail on low/medium/high | No defects | Pass |
+| Host suite (ctest) | All pass | 1,230/1,230 (the 3 Captive Portal tests went with it) |
+| Dev `x4c` on the reader | OFFENSE shows Host Scanner only; Host Scanner works | Pass (Ian, Dec 13) |
+| Release candidate `flash-fw0bccf8f4-site3e724c23` on the reader | OFFENSE shows Host Scanner only; no SD item; Down + Power boots normally; app0 read-back matches `67f9b050…28a1` | Pass (Ian, Dec 13). The packaged app has no "deauther" or "captive portal" strings. |
+
 ## Credit and license
 
 Built on CrossPoint's X4C reader support, with tools adapted from yattsu's Biscuit firmware for the X4C's buttons and e-ink screen. Licensed under GPLv3 to match the upstream base. See individual source files for attribution.
