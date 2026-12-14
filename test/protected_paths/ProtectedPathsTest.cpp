@@ -49,3 +49,26 @@ TEST(ProtectedPaths, PluginPathRules) {
   EXPECT_TRUE(isPluginPath("/.crosspoint/month-wallpaper.json"));
   EXPECT_TRUE(isPluginPath("/Books/new.epub"));
 }
+
+TEST(ProtectedPaths, VaultIncludesPlaintextAndTemporaryFiles) {
+  EXPECT_TRUE(isSensitivePath("/Vault"));
+  EXPECT_TRUE(isSensitivePath("/Books/../VAULT./notes.txt.tmp"));
+  EXPECT_FALSE(isPluginPath("/vault/.encrypt_verify"));
+  EXPECT_FALSE(isSensitivePath("/vaulted/notes.txt"));
+}
+
+TEST(ProtectedPaths, TotpAndPinStoresAreSensitive) {
+  EXPECT_TRUE(isSensitivePath("/totp"));
+  EXPECT_TRUE(isSensitivePath("/totp/accounts.dat"));
+  EXPECT_TRUE(isSensitivePath("/TOTP/Accounts.DAT"));
+  EXPECT_TRUE(isSensitivePath("/security/pin.dat"));
+  EXPECT_TRUE(isSensitivePath("/Security./pin.dat"));
+  EXPECT_TRUE(isSensitivePath("/Books/../security/pin.dat.tmp"));
+  EXPECT_TRUE(isSensitivePath("/SECURI~1/PIN.DAT"));
+  EXPECT_FALSE(isPluginPath("/totp/accounts.dat"));
+  EXPECT_FALSE(isPluginPath("/security"));
+  EXPECT_FALSE(isSensitivePath("/totpbackup/notes.txt"));
+  EXPECT_FALSE(isSensitivePath("/Books/security/notes.txt"));
+  EXPECT_TRUE(isSensitivePath("/.wh1zw1t-wipe"));  // wipe token
+  EXPECT_TRUE(isSensitivePath("/.WH1ZW1T-WIPE."));
+}

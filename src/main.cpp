@@ -45,7 +45,11 @@
 #include "WifiCredentialStore.h"
 #include "activities/Activity.h"
 #include "activities/ActivityManager.h"
+#include "activities/apps/recon/SdVaultRandom.h"
+#include "activities/apps/recon/SecurityPinActivity.h"
+#ifdef CROSSPOINT_ENABLE_SD_FIRMWARE_UPDATE
 #include "activities/settings/SdFirmwareUpdateActivity.h"
+#endif
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "platform/UsbSerialJtagHandoff.h"
@@ -669,6 +673,7 @@ void setupDisplayAndFonts(bool seamless = false) {
 
 void setup() {
   BoardConfig::holdPowerRails();
+  recon::sdcrypt::seedRandom();
 
 #ifdef ENABLE_SERIAL_LOG
 #ifdef CROSSPOINT_WAIT_FOR_USB_SERIAL
@@ -730,6 +735,7 @@ void setup() {
     eegoWakeHeld = gpio.isPowerButtonPhysicallyPressed();
   }
 
+#ifdef CROSSPOINT_ENABLE_SD_FIRMWARE_UPDATE
   // X4 Pro and X4 Classic both map BTN_UP to GPIO0 — an ESP32-S3 boot strap — so
   // gate recovery on the non-strap Down key (GPIO7) to avoid a stuck-in-recovery loop.
   const auto recoveryButton = (BoardConfig::isX4Pro() || BoardConfig::isX4Classic()) ? MappedInputManager::Button::Down
@@ -737,6 +743,10 @@ void setup() {
   // The Picco has no second app slot to flash into (partitions_picco.csv).
   const bool recoveryFirmwareMode = wakeupReason == HalGPIO::WakeupReason::PowerButton && !BoardConfig::isPaperMono() &&
                                     !BoardConfig::isPicco() && mappedInputManager.isPressed(recoveryButton);
+#else
+  // Release builds: no SD install path, so Down + Power is an ordinary boot.
+  constexpr bool recoveryFirmwareMode = false;
+#endif
 
   halTiltSensor.begin();
   halClock.begin();
@@ -758,14 +768,21 @@ void setup() {
 
   HalSystem::checkPanic();
 
+  // Older builds kept the tool PIN and TOTP seeds on the SD card. Move them
+  // into internal flash once; afterwards the card has no say in either.
+  // Skipped entirely while a wipe is pending (see PinStore.h).
+  SecurityPinActivity::migrateLegacyStores();
+
   APP_STATE.loadFromFile();
   const bool isSleepWake = wakeupReason == HalGPIO::WakeupReason::PowerButton;
   const bool isPersistedSleepWake = isSleepWake && !APP_STATE.showBootScreen;
 
+#ifdef CROSSPOINT_ENABLE_SD_FIRMWARE_UPDATE
   if (recoveryFirmwareMode) {
     LOG_INF("MAIN", "Recovery firmware mode (%s + POWER held at boot)",
             (BoardConfig::isX4Pro() || BoardConfig::isX4Classic()) ? "DOWN" : "UP");
   }
+#endif
 
   // Touch boards default the reader menu to the toolbar overlay instead of the
   // full-screen list. Seeded before the load: fromJson() falls back to the
@@ -914,10 +931,13 @@ void setup() {
   // Output polarity is resolved per render by ActivityManager (night mode
   // inverts only the reading surfaces), so nothing to restore here.
 
+  // cppcheck-suppress knownConditionTrueFalse ; constant false in release builds
   if (recoveryFirmwareMode) {
+#ifdef CROSSPOINT_ENABLE_SD_FIRMWARE_UPDATE
     // Skip normal home/reader routing: jump straight into the SD firmware picker.
     activityManager.replaceActivity(
         std::make_unique<SdFirmwareUpdateActivity>(renderer, mappedInputManager, /*recoveryMode=*/true));
+#endif
   } else if (rebootedFromPanic) {
     // If we rebooted from a panic, go to crash report screen to show the panic info
     activityManager.goToCrashReport();
@@ -989,7 +1009,23 @@ void loop() {
   scene.pageShown = homeShown || remoteContext;
   scene.storageBusy = activityManager.requiresExclusiveStorageLoop();
   scene.wifiOn = WiFi.getMode() != WIFI_MODE_NULL;
-  const bool remoteActed = bleturner::tick(scene);
+  // A foreground activity (e.g. the BLE scanner) that drives the radio itself
+  // owns the single NimBLE connection slot: yield the page turner and skip its
+  // tick so the module makes no competing claim. It re-arms once the activity
+  // releases the radio and normal ticking resumes.
+  //
+  // stopNow(0) runs every pass while exclusive: it drives the module's teardown
+  // to completion and is then a no-op. This is safe only because such an
+  // activity brings NimBLE up itself (NimBLEDevice::init), never through the
+  // module, so the module's running flag stays false and stopNow never tears
+  // down the activity's own stack. The activity waits for full teardown
+  // (bleturner::status) before it takes the radio.
+  bool remoteActed = false;
+  if (activityManager.requiresExclusiveRadio()) {
+    bleturner::stopNow(0);
+  } else {
+    remoteActed = bleturner::tick(scene);
+  }
 
   if (activityManager.requiresExclusiveStorageLoop()) {
     // USB Drive handed the raw SD card to the host. Do not run screenshots,

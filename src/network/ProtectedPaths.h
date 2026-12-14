@@ -13,7 +13,14 @@
 namespace protectedpaths {
 
 inline constexpr const char* SENSITIVE_FILES[] = {"/.crosspoint/wifi.json", "/.crosspoint/opds.json",
-                                                  "/.crosspoint/koreader.json"};
+                                                  "/.crosspoint/koreader.json",
+                                                  // Ties an unfinished duress wipe to this card (PinStore.h).
+                                                  "/.wh1zw1t-wipe"};
+
+// Tool data folders: the SD vault, plus the legacy TOTP and PIN stores (both
+// now live in internal flash, but older cards may still hold the files until
+// the first boot migrates and removes them).
+inline constexpr const char* SENSITIVE_DIRS[] = {"/vault", "/totp", "/security"};
 
 // SdFat also opens a name by its generated 8.3 alias (".crosspoint" is
 // CROSSP~1), which no spelling check can map back to the long name.
@@ -56,6 +63,10 @@ inline bool isSensitivePath(const char* path) {
       }
     }
     seg += len;
+  }
+  for (const char* dir : SENSITIVE_DIRS) {
+    const size_t n = strlen(dir);
+    if (strncasecmp(canon.c_str(), dir, n) == 0 && (canon.size() == n || canon[n] == '/')) return true;
   }
   for (const char* file : SENSITIVE_FILES) {
     // FAT names are case-insensitive.

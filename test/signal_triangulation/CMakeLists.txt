@@ -1,0 +1,4 @@
+add_executable(SignalTriangulationTest SignalTriangulationTest.cpp)
+target_include_directories(SignalTriangulationTest PRIVATE ../../src)
+target_link_libraries(SignalTriangulationTest PRIVATE crosspoint_test_common GTest::gtest_main)
+gtest_discover_tests(SignalTriangulationTest)

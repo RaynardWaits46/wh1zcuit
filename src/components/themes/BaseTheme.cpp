@@ -745,9 +745,13 @@ int BaseTheme::getMenuRowHeight(const GfxRenderer&) const { return UITheme::getI
 void BaseTheme::drawButtonMenu(GfxRenderer& renderer, Rect rect, int buttonCount, int selectedIndex,
                                const std::function<std::string(int index)>& buttonLabel,
                                const std::function<UIIcon(int index)>& rowIcon) const {
-  for (int i = 0; i < buttonCount; ++i) {
-    const int tileY = BaseMetrics::values.verticalSpacing + rect.y +
-                      static_cast<int>(i) * (BaseMetrics::values.menuRowHeight + BaseMetrics::values.menuSpacing);
+  // Page to keep the selected row visible; a list that fits starts at index 0, unchanged.
+  const int rowStep = BaseMetrics::values.menuRowHeight + BaseMetrics::values.menuSpacing;
+  const int rawPageItems = (rect.height - BaseMetrics::values.verticalSpacing) / rowStep;
+  const int pageItems = rawPageItems < 1 ? 1 : rawPageItems;
+  const int pageStartIndex = (selectedIndex < 0 ? 0 : selectedIndex) / pageItems * pageItems;
+  for (int i = pageStartIndex; i < buttonCount && i < pageStartIndex + pageItems; ++i) {
+    const int tileY = BaseMetrics::values.verticalSpacing + rect.y + static_cast<int>(i - pageStartIndex) * rowStep;
 
     const bool selected = selectedIndex == i;
 

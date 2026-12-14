@@ -48,6 +48,13 @@ class Activity {
   // Exclusive storage activities suspend global controls and normal activity
   // transitions so no filesystem code races a raw SD-card owner.
   virtual bool requiresExclusiveStorageLoop() const { return false; }
+  // A foreground activity that drives the radio itself (e.g. a scanner). While
+  // this is true the host yields the radio and skips its tick (see main loop).
+  // Today it yields only the BLE page turner, the one always-on radio owner;
+  // WiFi tiles rely on this to free the shared radio and manage WiFi themselves.
+  // If an always-on WiFi radio owner is ever added, extend the host's handling
+  // of this flag to yield that too.
+  virtual bool requiresExclusiveRadio() const { return false; }
   virtual bool isReaderActivity() const { return false; }
   virtual bool acceptsRemoteInput() const { return false; }
   // Returns true when the activity schedules its own forced refresh.

@@ -29,7 +29,9 @@
 #include "OpdsServerListActivity.h"
 #include "OtaUpdateActivity.h"
 #include "SdCardFontSystem.h"
+#ifdef CROSSPOINT_ENABLE_SD_FIRMWARE_UPDATE
 #include "SdFirmwareUpdateActivity.h"
+#endif
 #include "SettingsList.h"
 #include "SilentRestart.h"
 #include "StatusBarSettingsActivity.h"
@@ -205,8 +207,17 @@ void SettingsActivity::rebuildSettings() {
   // stock layout has one app slot (partitions_picco.csv), so it cannot update
   // itself either way.
   if (!BoardConfig::isPicco()) {
+#ifdef CROSSPOINT_ENABLE_OTA
+    // Off in this fork: OtaUpdater follows upstream CrossPoint releases and
+    // skips certificate checks, so an update could install someone else's
+    // firmware. Updates go through the web flasher until OTA checks TLS and a
+    // publisher signature.
     addAction(SettingsSection::General, StrId::STR_CHECK_UPDATES, SettingAction::CheckForUpdates);
+#endif
+#ifdef CROSSPOINT_ENABLE_SD_FIRMWARE_UPDATE
+    // Dev builds only: the image is checked for integrity, not for who built it.
     addAction(SettingsSection::General, StrId::STR_SD_FIRMWARE_UPDATE, SettingAction::SdFirmwareUpdate);
+#endif
   }
   addAction(SettingsSection::General, StrId::STR_ABOUT, SettingAction::About);
   rebuildRowItems();
@@ -464,10 +475,14 @@ void SettingsActivity::toggleSelectedSetting() {
         break;
       }
       case SettingAction::CheckForUpdates:
+#ifdef CROSSPOINT_ENABLE_OTA
         startActivityForResult(std::make_unique<OtaUpdateActivity>(renderer, mappedInput), resultHandler);
+#endif
         break;
       case SettingAction::SdFirmwareUpdate:
+#ifdef CROSSPOINT_ENABLE_SD_FIRMWARE_UPDATE
         startActivityForResult(std::make_unique<SdFirmwareUpdateActivity>(renderer, mappedInput), resultHandler);
+#endif
         break;
       case SettingAction::DownloadFonts:
         startActivityForResult(std::make_unique<FontDownloadActivity>(renderer, mappedInput),

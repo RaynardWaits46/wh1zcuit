@@ -1,0 +1,4 @@
+add_executable(DeviceFingerprintTest DeviceFingerprintTest.cpp)
+target_include_directories(DeviceFingerprintTest PRIVATE ../../src)
+target_link_libraries(DeviceFingerprintTest PRIVATE crosspoint_test_common GTest::gtest_main)
+gtest_discover_tests(DeviceFingerprintTest)

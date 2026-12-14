@@ -23,12 +23,14 @@
 #include "MappedInputManager.h"
 #include "OpdsServerStore.h"
 #include "RecentBooksStore.h"
+#include "activities/apps/AppsMenuActivity.h"
+#include "activities/apps/recon/SecurityPinActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "util/BookProgress.h"
 
 int HomeActivity::getMenuItemCount() const {
-  int count = 4;  // File Browser, Library, File transfer, Settings
+  int count = 5;  // File Browser, Library, Apps, File transfer, Settings
   if (!recentBooks.empty()) {
     count += recentBooks.size();
   }
@@ -337,6 +339,9 @@ void HomeActivity::loop() {
       case HomeMenuItem::OPDS_BROWSER:
         onOpdsBrowserOpen();
         break;
+      case HomeMenuItem::APPS:
+        onAppsOpen();
+        break;
       case HomeMenuItem::FILE_TRANSFER:
         onFileTransferOpen();
         break;
@@ -553,10 +558,13 @@ void HomeActivity::render(RenderLock&&) {
                           std::bind(&HomeActivity::storeCoverBuffer, this), continueReadingProgress);
 
   // Build menu items dynamically
-  std::vector<const char*> menuItems = {tr(STR_BROWSE_FILES), tr(STR_LIBRARY), tr(STR_FILE_TRANSFER),
+  std::vector<const char*> menuItems = {tr(STR_BROWSE_FILES), tr(STR_LIBRARY), tr(STR_APPS), tr(STR_FILE_TRANSFER),
                                         tr(STR_SETTINGS_TITLE)};
-  std::vector<UIIcon> menuIcons = {Folder, Library, Transfer, Settings};
+  std::vector<UIIcon> menuIcons = {Folder, Library, Blocks, Transfer, Settings};
 
+  // Insert the optional Plugins/OPDS slot before Apps, keeping the menu order
+  // File Browser, Library, [slot], Apps, File Transfer, Settings in sync with
+  // indexToMenuItem()/menuItemToIndex().
   if (slotItem() != HomeMenuItem::NONE) {
     menuItems.insert(menuItems.begin() + 2, hasPlugins ? tr(STR_PLUGINS) : tr(STR_OPDS_BROWSER));
     menuIcons.insert(menuIcons.begin() + 2, hasPlugins ? Plugins : Book);
@@ -605,3 +613,18 @@ void HomeActivity::onFileTransferOpen() { activityManager.goToFileTransfer(); }
 void HomeActivity::onOpdsBrowserOpen() { activityManager.goToBrowser(); }
 
 void HomeActivity::onPluginsOpen() { activityManager.goToPlugins(); }
+
+void HomeActivity::onAppsOpen() {
+  // PIN gate: if a tool-menu PIN is set and this awake-session is not yet
+  // unlocked, verify first and only open the menu on success. Back cancels.
+  if (SecurityPinActivity::isPinEnabled() && !SecurityPinActivity::isUnlocked()) {
+    startActivityForResult(std::make_unique<SecurityPinActivity>(renderer, mappedInput, /*gateMode=*/true),
+                           [this](const ActivityResult&) {
+                             if (SecurityPinActivity::isUnlocked()) {
+                               activityManager.pushActivity(std::make_unique<AppsMenuActivity>(renderer, mappedInput));
+                             }
+                           });
+    return;
+  }
+  activityManager.pushActivity(std::make_unique<AppsMenuActivity>(renderer, mappedInput));
+}

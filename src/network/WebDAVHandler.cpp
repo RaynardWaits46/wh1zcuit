@@ -243,10 +243,9 @@ void WebDAVHandler::handlePropfind(WebServer& s) {
         if (!childPath.endsWith("/")) childPath += "/";
         childPath += fileName;
 
-        if (file.isDirectory()) {
-          sendPropEntry(s, childPath, true, 0, FIXED_DATE);
-        } else {
-          sendPropEntry(s, childPath, false, file.size(), FIXED_DATE);
+        if (!isProtectedPath(childPath)) {
+          const bool directory = file.isDirectory();
+          sendPropEntry(s, childPath, directory, directory ? 0 : file.size(), FIXED_DATE);
         }
       }
 
