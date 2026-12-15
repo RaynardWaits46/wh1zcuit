@@ -44,13 +44,20 @@ This port adds RECON, DEFENSE, COMMS, and TOOLS tiles to the CrossPoint reader, 
 
 This build has no deauther, evil-twin, captive-portal, beacon-flood, or BLE-spam tools. The OFFENSE menu holds one tool, Host Scanner, which sweeps your LAN for hosts and open ports. Run it only on networks you own or have explicit permission to test.
 
-## Build and flash
+## Install
+
+The easiest way: open [flash.wh1zw1t.dev](https://flash.wh1zw1t.dev) in desktop Chrome or Edge, connect the X4C with a data cable, and install. The page checks the reader's partition layout before writing anything, shows the SHA-256 of every file it installs, and links the exact source commit. Leave "erase device" unchecked for a normal install; checking it wipes the tool PIN and authenticator accounts (books, settings, and Wi-Fi live on the SD card and survive either way).
+
+Don't use the upstream CrossPoint web flasher for this firmware. It writes the inactive OTA slot, and a stale image can keep booting.
+
+## Build from source
 
 Built with PlatformIO.
 
 ```bash
-pio run -e x4c            # build
-pio run -e x4c -t upload  # flash
+pio run -e x4c                  # dev build (debug logging, SD firmware install enabled)
+pio run -e x4c -t upload        # build and flash over USB
+pio run -e x4c-gh_release       # release configuration (what the web flasher ships)
 ```
 
 CI runs clang-format and cppcheck on every push.
@@ -201,14 +208,11 @@ Not covered by host tests: real NVS readback and real SD folder listing. Those a
 
 **Known limits, by design.** Internal flash isn't encrypted (flash encryption is off), so a USB flash dump can read the PIN hash and TOTP seeds. File Transfer on an existing Wi-Fi network has no login. If a wipe is interrupted and the original card is lost, only a full erase from the web flasher clears the lock. The same applies if internal flash (NVS) ever becomes unusable. A full erase from the web flasher deliberately destroys the PIN, the attempt count, any pending-wipe record, and the authenticator accounts, so keep recovery codes or a second authenticator.
 
-**For reviewers.** Still to do before release:
-1. Round 5 automated checks passed (see table). The linked X4C startup call resolves to `__wrap_esp_partition_erase_range`. Repeat the gates if the firmware changes.
-2. Hardware, on round 5:
-   - **~~NVS format refused~~** Done Dec 11: on Ian's hardware run, both injected errors kept the menu locked with the format refused, and the PIN and `Round5` account worked after each recovery. Don't zero or erase the NVS region to test this. That destroys the enrolled data before boot, and ESP-IDF can reclaim corrupt pages one at a time without reaching the whole-partition erase. Instead, use the test-only builds `x4c-nvsfault-nofreepages` and `x4c-nvsfault-newversion` (`NvsFaultInject.cpp`, wrapped `nvs_flash_init`). They inject each startup error (`ESP_ERR_NVS_NO_FREE_PAGES`, `ESP_ERR_NVS_NEW_VERSION_FOUND`). The real `nvs_flash_init` never runs, so every NVS open fails with `NOT_INITIALIZED` and nothing in NVS can be read or changed; the Arduino core's whole-partition erase is what the guard refuses. Install them with `pio run -e <env> -t upload` only; `release.py` builds only `x4c-gh_release`. The debug log shows a `TEST BUILD:` line with the injected code and `format refused: yes`. Pass when the tool menu stays locked during the fault, and when the same PIN and authenticator account still work after the normal build is reinstalled with erase unchecked.
-   - **Duress collision.** Passed in both directions on verified app0 (see round 5 table).
-   - ~~**Ghost Mode.**~~ Done Dec 11 on the verified current build (see the round 5 table).
-   - **Dev builds:** install with `pio run -e x4c -t upload`, not the upstream CrossPoint web flasher. That flasher installs into the inactive slot, and a stale image can keep booting.
-3. ~~Reconcile the attack-tile wording with the build.~~ Done: Deauther, Captive Portal, and the BLE Spam/Beacon placeholders were removed from the public build. "Active testing tools" now lists Host Scanner only.
+**Release status.** The release blockers above are closed. Wh1zcuit was released Dec 14, 2026 through [flash.wh1zw1t.dev](https://flash.wh1zw1t.dev) as `2.0.0-90-g0bccf8f4` (commit `0bccf8f4`), after its hardware checklist passed on the exact release folder. Repeat the automated gates and the hardware checklist whenever the firmware changes.
+
+**Re-testing the NVS guard.** Don't zero or erase the NVS region to test this. That destroys the enrolled data before boot, and ESP-IDF can reclaim corrupt pages one at a time without reaching the whole-partition erase. Instead, use the test-only builds `x4c-nvsfault-nofreepages` and `x4c-nvsfault-newversion` (`NvsFaultInject.cpp`, wrapped `nvs_flash_init`). They inject each startup error (`ESP_ERR_NVS_NO_FREE_PAGES`, `ESP_ERR_NVS_NEW_VERSION_FOUND`). The real `nvs_flash_init` never runs, so every NVS open fails with `NOT_INITIALIZED` and nothing in NVS can be read or changed; the Arduino core's whole-partition erase is what the guard refuses. Install them with `pio run -e <env> -t upload` only; release builds use `x4c-gh_release`. The debug log shows a `TEST BUILD:` line with the injected code and `format refused: yes`. Pass when the tool menu stays locked during the fault, and when the same PIN and authenticator account still work after the normal build is reinstalled with erase unchecked. The linked X4C startup call should resolve to `__wrap_esp_partition_erase_range`.
+
+**Dev builds:** install with `pio run -e x4c -t upload`, not the upstream CrossPoint web flasher.
 
 ### SD firmware install removed from release builds (`fix/release-no-sd-install`), Dec 13, 2026
 
