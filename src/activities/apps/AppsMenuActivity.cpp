@@ -24,6 +24,7 @@
 #include "recon/HttpClientActivity.h"
 #include "recon/MdnsBrowserActivity.h"
 #include "recon/NetworkChangeActivity.h"
+#include "recon/NetworkGuardActivity.h"
 #include "recon/NetworkMonitorActivity.h"
 #include "recon/PacketMonitorActivity.h"
 #include "recon/PerimeterWatchActivity.h"
@@ -200,6 +201,9 @@ void AppsMenuActivity::openCategory(int index) {
       entries.push_back(AppCategoryActivity::App(
           tr(STR_NETWORK_MONITOR), "Rogue APs and evil-twin watch", Wifi,
           [this] { activityManager.pushActivity(std::make_unique<NetworkMonitorActivity>(renderer, mappedInput)); }));
+      entries.push_back(AppCategoryActivity::App(tr(STR_NETWORK_GUARD), "Is this network safe?", Wifi, [this] {
+        activityManager.pushActivity(std::make_unique<NetworkGuardActivity>(renderer, mappedInput));
+      }));
       entries.push_back(AppCategoryActivity::App(tr(STR_SECURITY_SWEEP), "Counter-surveillance sweep", Hotspot, [this] {
         activityManager.pushActivity(std::make_unique<SecuritySweepActivity>(renderer, mappedInput));
       }));

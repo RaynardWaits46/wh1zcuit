@@ -44,6 +44,11 @@ void startSync();
 // right now (e.g. progress-sync timestamps). Returns true when synced.
 bool syncNow(uint32_t timeoutMs);
 
+// True when an SNTP sync completed within the last maxAgeMs. Lets a caller
+// trust a sync that startSync() already finished, instead of restarting SNTP
+// (which waits out a random startup delay of up to 5 s before it asks).
+bool syncedWithin(uint32_t maxAgeMs);
+
 // Epoch seconds when the clock is trustworthy (a plausible present-day
 // value, restored or synced), else 0. Never earlier than a time already seen
 // this boot or restored from the floor, so a backward clock step cannot undo

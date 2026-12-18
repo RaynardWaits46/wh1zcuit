@@ -33,23 +33,26 @@ Runs after `WifiSelectionActivity` returns connected. Each check produces PASS, 
 | 1 | Captive portal | Plain HTTP GET `http://connectivitycheck.gstatic.com/generate_204` (fallback `http://captive.apple.com/hotspot-detect.html`). Expect 204 / exact "Success" body. | 204: PASS. Redirect or other body: WARN "captive portal" (later checks may fail until you sign in). No answer: FAIL "no internet". |
 | 2 | DNS rewriting (NXDOMAIN) | `WiFi.hostByName()` on a random label under `.invalid` (RFC 6761 guarantees it never resolves). | No address: PASS. Any address: FAIL "DNS rewrites unknown names". |
 | 3 | DNS answers for fixed names | Resolve `one.one.one.one` and `dns.google` through the network's DNS. Expected sets: `1.1.1.1`/`1.0.0.1` and `8.8.8.8`/`8.8.4.4`. | All in the expected set: PASS. Otherwise FAIL "DNS answers altered". |
-| 4 | TLS interception | HTTPS GET to two known hosts (for example `https://www.google.com/generate_204` and `https://one.one.one.one/`) with `setCACert()` set to the matching embedded roots, after checks 1 to 3. | Handshake verifies: PASS. Verification fails while plain TCP to the host works: FAIL "TLS intercepted". Captive portal active: SKIPPED. |
-| 5 | Client isolation | Sweep the local /24 with Host Scanner's logic, capped at a short time budget, counting hosts other than the gateway and the reader. | Zero peers: PASS "isolated (others can't reach you)". Peers found: WARN "N other devices visible; they can reach you too". Home network: informational, not a failure. |
-| 6 | Network facts | Show SSID, security mode (open / WPA2 / WPA3), gateway IP, DNS server IP, reader IP. | Open network: WARN. |
+| 4 | TLS interception | HTTPS GET to two known hosts (`www.google.com` and Let's Encrypt's `valid.x1.test-certs.letsencrypt.org`; each host is run by the CA it chains to, so the chains stay stable) with `setCACert()` set to the matching embedded roots, after checks 1 to 3. | Both reachable hosts verify: PASS. Both fail verification while plain TCP to 443 works: FAIL "TLS intercepted". Only one fails: WARN. Captive portal, clock not synced, low memory, or 443 unreachable: SKIPPED. |
+| 5 | Client isolation | Non-blocking TCP connects to port 80 across the subnet's last octet (Host Scanner's math), 8 at a time with a 300 ms wait. A completed or refused connect proves a live host; silence proves nothing. Gateway and reader excluded. | Zero peers: PASS "isolated (others can't reach you)". Peers found: WARN "N other devices visible; they can reach you too". Home network: informational, not a failure. |
+| 6 | Network facts | Show SSID, security mode (open / WPA2 / WPA3), gateway IP, DNS server IP, reader IP. | Open network: WARN. WEP: FAIL. Facts are informational rows. |
 
-Report screen: one line per check, then an overall verdict (worst result wins). Confirm reruns; Back exits; "Save" writes the report to `/recon/netcheck_<time>.txt`.
+Report screen: one line per check, then an overall verdict (worst result wins). Confirm reruns; Back returns to the menu; holding Confirm writes the report to `/recon/netcheck_<time>.txt`.
 
-Embedded roots: ship only the roots the test hosts chain to (expected: GTS Root R1/R4 or GlobalSign for Google, and the root used by Cloudflare's `one.one.one.one`). **Confirm the actual chains on hardware before picking**; roots are long-lived, but the picks must match what the hosts serve today. A few KB of PEM.
+Embedded roots (`NetGuardRoots.h`, generated from ESP-IDF's `cacrt_all.pem`): GTS Root R1, GTS Root R4, GlobalSign Root CA, ISRG Root X1 (about 5.9 KB). `one.one.one.one` was dropped as a TLS host: it failed verification against the embedded roots on a clean home network, and Cloudflare reissues that certificate under changing CAs. **Confirm on hardware that both hosts verify on a clean network**; if one host's chain moved to a root not in this set, add that root rather than loosening the rule.
+
+Clock: certificate dates need real time, and a stale clock would reject fresh certificates and look like interception. Check trusts an SNTP sync from the last 3 hours (the WiFi picker starts one on connect; `trustedtime::syncedWithin()`), otherwise runs `trustedtime::syncNow()` for up to 12 s, because ESP-IDF waits a random 0 to 5 s before the first SNTP request. TLS is SKIPPED if neither works.
 
 ## Mode 2: Tripwire
 
 Arms listeners on TCP 22, 23, 80, 445, 3389 (SSH, Telnet, HTTP, SMB, RDP: the ports an internal scan hits first).
 
-- Non-blocking lwIP sockets with `select()`, polled from the activity loop. On accept: record time, source IP and port, destination port; look up the source MAC in lwIP's ARP table when the source is on-link; close immediately. Never `recv()`.
-- Per-source aggregation: count, first and last seen, ports touched. Cap the in-memory table (for example 32 sources) with oldest-evicted.
-- Rate-limit per source so a full port scan becomes one log line per port, not thousands.
-- Append each new event to `/recon/tripwire_<time>.csv` through `recon::csvField` (columns: time, src_ip, src_mac, dst_port, count). Stop recording on the first failed SD write, as Packet Monitor does.
+- lwIP raw TCP API (`tcp_listen` + `tcp_accept` under the TCP/IP core lock), not BSD sockets. A connect scan (`nmap` without root) completes the handshake and resets at once; with sockets, `accept()` then fails with ENOTCONN (errno 128) and the source is lost, which hardware testing confirmed. The raw accept callback runs in the TCP/IP task the moment the handshake completes, records source IP and destination port into a 16-slot ring, and calls `tcp_abort()` (RST). Nothing is ever read. A SYN-only scan (`nmap -sS` as root) never completes the handshake, so Tripwire does not see it. (v1 drops the source MAC: the ARP lookup is not worth it for a first cut.)
+- Aggregation per (source, port): count and last seen. The table holds 32 rows; when full, the stalest row is evicted.
+- Rate limit: a row logs on its first hit, then at most once per 10 s, so a flood cannot fill the card.
+- Append each new event to `/recon/tripwire_<time>.csv` through `recon::csvField` (columns: time, src_ip, dst_port, count; time is UTC when the clock is trusted, else `uptime+Ns`). Stopping Tripwire writes a closing row for every pair whose count grew after its last logged row, so the file ends with real totals. File names use local time from the reader's timezone setting, for example `tripwire_2026-12-17_202423.csv` and `netcheck_2026-12-17_202423.txt`. Stop recording on the first failed SD write, as Packet Monitor does.
 - Screen: armed state, reader IP, ports, total hits, last source and port, "keeping the reader awake". Back disarms and exits.
+- Counts are a floor, not an exact tally. A connect scan sends its final handshake ACK and a reset back to back; if Wi-Fi drops that ACK, the reset lands while lwIP is still half-open and the connection disappears before the accept callback runs. Testing saw 13 of 15 hits from three back-to-back `nmap` runs that each reported every port open. A client that stays connected (`nc`, a real login attempt) is always caught.
 - If a port fails to bind (already in use), show it as skipped and keep the others.
 
 Expected behavior to document for users: on guest networks with client isolation, Tripwire sees nothing because no one can reach it. That pairs with check 5.
@@ -81,7 +84,7 @@ Expected behavior to document for users: on guest networks with client isolation
 2. A captive-portal network (or a phone hotspot with a test portal): check 1 WARN, check 4 SKIPPED.
 3. DNS rewriting: point the test network's DHCP DNS at a resolver that answers everything (for example a Pi-hole wildcard rule) and confirm checks 2 and 3 FAIL.
 4. TLS interception: run mitmproxy on the homelab as the gateway for a test SSID and confirm check 4 FAILs.
-5. Tripwire on the home LAN: scan the reader from a laptop with `nmap -Pn -p 22,23,80,445,3389 <reader-ip>`; expect one aggregated source with five ports, a CSV on the card, and no crash after repeated scans.
+5. Tripwire on the home LAN: scan the reader from a laptop with `nmap -Pn -p 22,23,80,445,3389 <reader-ip>`; expect five rows from one source (one per port), a CSV on the card, and no crash after repeated scans.
 6. Guest network with isolation: Tripwire stays at zero hits; check 5 reports isolated.
 7. Exit from every state drops Wi-Fi and frees the sockets (re-enter twice, no "port in use").
 
