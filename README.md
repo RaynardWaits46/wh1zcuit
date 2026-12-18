@@ -17,6 +17,7 @@ Organized by category. The focus here is DEFENSE and TOOLS.
 |------|--------------|
 | Tracker Detector | Spots BLE trackers (AirTags and similar) following you |
 | Network Monitor | Watches for rogue APs and evil-twin activity |
+| Network Guard | Checks whether the WiFi you joined is lying to you (captive portal, DNS tampering, TLS interception, open peers), plus Tripwire: a pocket honeypot that logs anyone probing the reader |
 | Security Sweep | Counter-surveillance sweep of nearby radios |
 | Ghost Mode | MAC randomization, RF kill, and a dead-man wipe |
 | SD Encryption | AES-256 encryption for files in an on-device vault |

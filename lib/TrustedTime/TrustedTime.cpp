@@ -5,6 +5,7 @@
 #include <Preferences.h>
 #include <esp_sntp.h>
 
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
@@ -62,8 +63,16 @@ void writeFloor(const int64_t value) {
   prefs.end();
 }
 
+// millis() of the last completed SNTP sync; written from the lwIP task.
+std::atomic<uint32_t> lastSyncMs{0};
+std::atomic<bool> everSynced{false};
+
 // SNTP sync callback (lwIP task context; Preferences/NVS is mutex-guarded).
-void onTimeSynced(struct timeval*) { note(); }
+void onTimeSynced(struct timeval*) {
+  lastSyncMs.store(static_cast<uint32_t>(millis()), std::memory_order_relaxed);
+  everSynced.store(true, std::memory_order_release);
+  note();
+}
 
 void configureSntp() {
   // SNTP uses UTC epochs regardless of the display timezone. Copy TZ before
@@ -133,6 +142,11 @@ bool syncNow(const uint32_t timeoutMs) {
   const bool synced = sntp_get_sync_status() == SNTP_SYNC_STATUS_COMPLETED;
   if (synced) note();
   return synced;
+}
+
+bool syncedWithin(const uint32_t maxAgeMs) {
+  if (!everSynced.load(std::memory_order_acquire)) return false;
+  return static_cast<uint32_t>(millis()) - lastSyncMs.load(std::memory_order_relaxed) <= maxAgeMs;
 }
 
 int64_t trustedNow() {
