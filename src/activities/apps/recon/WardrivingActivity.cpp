@@ -4,11 +4,17 @@
 #include <HalStorage.h>
 #include <I18n.h>
 #include <Logging.h>
+#include <TrustedTime.h>
 #include <WiFi.h>
+#ifdef FREEINK_DEVICE_X4CLASSIC
+#include <BlePageTurner.h>
+#include <esp_wifi.h>
+#endif
 
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <ctime>
 #include <string>
 #include <utility>
 #include <vector>
@@ -49,6 +55,53 @@ const char* encryptionString(const wifi_auth_mode_t type) {
 const char* displaySsid(const recon::SeenNetwork& network) {
   return network.ssid.empty() ? tr(STR_WARDRIVE_HIDDEN) : network.ssid.c_str();
 }
+
+#ifdef FREEINK_DEVICE_X4CLASSIC
+const char* authToken(wifi_auth_mode_t type) {
+  switch (type) {
+    case WIFI_AUTH_OPEN:
+      return "OPEN";
+    case WIFI_AUTH_WEP:
+      return "WEP";
+    case WIFI_AUTH_WPA_PSK:
+      return "WPA";
+    case WIFI_AUTH_WPA2_PSK:
+      return "WPA2";
+    case WIFI_AUTH_WPA_WPA2_PSK:
+      return "WPA2";
+    case WIFI_AUTH_WPA3_PSK:
+      return "WPA3";
+    case WIFI_AUTH_WPA2_WPA3_PSK:
+      return "WPA2_WPA3";
+    default:
+      return "UNKNOWN";
+  }
+}
+#endif
+// Dedup table for the SD log. 32768 slots (256 KB, PSRAM on the X4C) log up to
+// 24576 networks per session; boards without PSRAM keep a small internal table.
+#ifdef FREEINK_DEVICE_X4CLASSIC
+constexpr std::size_t LOG_TABLE_SLOTS = 32768;
+#else
+constexpr std::size_t LOG_TABLE_SLOTS = 1024;
+#endif
+constexpr std::size_t FALLBACK_LOG_TABLE_SLOTS = 1024;
+
+// Local time from the reader's timezone setting, so files sort and read by date.
+// Falls back to seconds since boot when the clock has never been set.
+std::string logFileName() {
+  char path[64];
+  const int64_t now = trustedtime::trustedNow();
+  if (now == 0) {
+    snprintf(path, sizeof(path), "/recon/wardrive_uptime%lu.csv", static_cast<unsigned long>(millis() / 1000));
+    return path;
+  }
+  const time_t t = static_cast<time_t>(now);
+  tm parts{};
+  localtime_r(&t, &parts);
+  strftime(path, sizeof(path), "/recon/wardrive_%Y-%m-%d_%H%M%S.csv", &parts);
+  return path;
+}
 }  // namespace
 
 void WardrivingActivity::onEnter() {
@@ -69,6 +122,14 @@ void WardrivingActivity::onEnter() {
     bannerMsg.clear();
     bannerUntilMs = 0;
   }
+#ifdef FREEINK_DEVICE_X4CLASSIC
+  bridgeInitPending = true;
+  bridgeWaitingForTurner = false;
+  bridgeError = false;
+  bridgeWasConnected = false;
+  bridgeWasBleMode = false;
+  streamCursor = 0;
+#endif
   WiFi.mode(WIFI_STA);
   WiFi.disconnect();
   requestUpdate();
@@ -80,8 +141,15 @@ void WardrivingActivity::onExit() {
   // acquiring it here (as stopLogging does) deadlocks the device. The Back handler already
   // stopped logging in loop context before finish().
   logging = false;
+  logged.release();
+#ifdef FREEINK_DEVICE_X4CLASSIC
+  if (scanRequested) esp_wifi_scan_stop();
+#endif
   scanRequested = false;
   WiFi.scanDelete();
+#ifdef FREEINK_DEVICE_X4CLASSIC
+  bridge.stop();
+#endif
   WiFi.disconnect(true, false);
   WiFi.mode(WIFI_OFF);
 }
@@ -97,11 +165,19 @@ void WardrivingActivity::startLogging() {
     scanFailed = false;
     filename.clear();
   }
+#ifdef FREEINK_DEVICE_X4CLASSIC
+  streamCursor = 0;
+#endif
+  {
+    RenderLock lock;
+    if (!logged.reserve(LOG_TABLE_SLOTS)) {
+      LOG_ERR("WARD", "Log table allocation failed; using the small table");
+      logged.reserve(FALLBACK_LOG_TABLE_SLOTS);
+    }
+  }
   Storage.mkdir("/recon", true);
-  char path[64];
-  snprintf(path, sizeof(path), "/recon/wardrive_%lu.csv", static_cast<unsigned long>(millis()));
-  const std::string nextFilename = path;
-  if (!Storage.writeFile(path, "SSID,BSSID,RSSI,Channel,Encryption,FirstSeen_ms\n")) {
+  const std::string nextFilename = logFileName();
+  if (!Storage.writeFile(nextFilename.c_str(), "SSID,BSSID,RSSI,Channel,Encryption,FirstSeen_ms\n")) {
     RenderLock lock;
     logging = false;
     bannerMsg = tr(STR_WARDRIVE_FILE_FAILED);
@@ -118,22 +194,39 @@ void WardrivingActivity::startLogging() {
     bannerMsg.clear();
     bannerUntilMs = 0;
   }
+#ifdef FREEINK_DEVICE_X4CLASSIC
+  bridge.setCaptureEnabled(true);
+#endif
   WiFi.scanDelete();
+#ifdef FREEINK_DEVICE_X4CLASSIC
+  if (!bridge.isBleMode()) startScan();
+#else
   startScan();
+#endif
   requestUpdate();
 }
 
 void WardrivingActivity::stopLogging() {
   bool wasLogging;
+#ifdef FREEINK_DEVICE_X4CLASSIC
+  bool wasScanning;
+#endif
   std::size_t count;
   {
     RenderLock lock;
     wasLogging = logging;
+#ifdef FREEINK_DEVICE_X4CLASSIC
+    wasScanning = scanRequested;
+#endif
     logging = false;
     scanRequested = false;
     count = networks.size();
   }
   if (!wasLogging) return;
+#ifdef FREEINK_DEVICE_X4CLASSIC
+  bridge.setCaptureEnabled(false);
+  if (wasScanning) esp_wifi_scan_stop();
+#endif
   WiFi.scanDelete();
   LOG_DBG("WARD", "Stopped logging. %u unique networks.", static_cast<unsigned>(count));
 }
@@ -195,19 +288,27 @@ void WardrivingActivity::processScanResults() {
   }
   WiFi.scanDelete();
 
-  std::vector<recon::SeenNetwork> newlyAdded;
-  std::size_t remainingCapacity;
-  {
-    RenderLock lock;
-    remainingCapacity =
-        networks.size() < recon::MAX_WARDRIVE_NETWORKS ? recon::MAX_WARDRIVE_NETWORKS - networks.size() : 0;
+#ifdef FREEINK_DEVICE_X4CLASSIC
+  bridge.noteScan();
+  if (!observations.empty()) {
+    const std::size_t start = streamCursor % observations.size();
+    for (std::size_t i = 0; i < observations.size(); ++i) {
+      const recon::WardriveObservation& ap = observations[(start + i) % observations.size()];
+      if (!bridge.publishAp(nowMs, ap.bssid, ap.ssid, ap.rssi, ap.channel,
+                            authToken(static_cast<wifi_auth_mode_t>(ap.encType))))
+        break;
+      ++streamCursor;
+    }
   }
-  newlyAdded.reserve(std::min(observations.size(), remainingCapacity));
+#endif
+
+  std::vector<recon::SeenNetwork> newlyAdded;
+  newlyAdded.reserve(observations.size());
   {
     RenderLock lock;
     bool overflow = false;
-    recon::mergeWardriveScan(observations, nowMs, networks, newlyAdded, overflow);
-    networkLimitHit |= overflow || networks.size() >= recon::MAX_WARDRIVE_NETWORKS;
+    recon::mergeWardriveScan(observations, nowMs, logged, networks, newlyAdded, overflow);
+    networkLimitHit |= overflow;
     scanCount++;
     lastScanMs = nowMs;
     scanFailed = false;
@@ -231,6 +332,63 @@ void WardrivingActivity::processScanResults() {
 }
 
 void WardrivingActivity::loop() {
+#ifdef FREEINK_DEVICE_X4CLASSIC
+  if (bridgeInitPending) {
+    const bleturner::Status status = bleturner::status();
+    const bool turnerBusy =
+        status.compiledIn && (status.running || status.starting || status.stopping || status.connecting);
+    // Say why the bridge is waiting instead of sitting on "starting" forever.
+    if (turnerBusy != bridgeWaitingForTurner) {
+      {
+        RenderLock lock;
+        bridgeWaitingForTurner = turnerBusy;
+      }
+      requestUpdate();
+    }
+    if (!turnerBusy) {
+      const bool failed = !bridge.begin();
+      {
+        RenderLock lock;
+        bridgeInitPending = false;
+        bridgeError = failed;
+      }
+      requestUpdate();
+    }
+  }
+  bridge.tick();
+  const bool bridgeBleMode = bridge.isBleMode();
+  if (bridgeBleMode != bridgeWasBleMode) {
+    bridgeWasBleMode = bridgeBleMode;
+    dualWifiNext = false;
+    if (bridgeBleMode) {
+      if (scanRequested) {
+        esp_wifi_scan_stop();
+        WiFi.scanDelete();
+        scanRequested = false;
+      }
+    } else {
+      lastScanMs = static_cast<uint32_t>(millis()) - SCAN_INTERVAL_MS;
+    }
+    requestUpdate();
+  }
+  // Bluetooth mode runs one radio job at a time. With DUAL_SCAN, each finished
+  // BLE scan hands the next slot to a Wi-Fi sweep, so both feeds keep moving.
+  if (bridgeBleMode && !scanRequested && !bridge.isBleScanning()) {
+    if (WardriveGoBridge::DUAL_SCAN && dualWifiNext && bridge.isCaptureEnabled()) {
+      dualWifiNext = false;
+      startScan();
+    } else {
+      bridge.serviceBleScan(WardriveGoBridge::DUAL_SCAN ? WardriveGoBridge::DUAL_BLE_SCAN_MS
+                                                        : WardriveGoBridge::BLE_SCAN_MS);
+      if (bridge.isBleScanning()) dualWifiNext = true;
+    }
+  }
+  const bool bridgeConnected = bridge.isConnected();
+  if (bridgeConnected != bridgeWasConnected) {
+    bridgeWasConnected = bridgeConnected;
+    requestUpdate();
+  }
+#endif
   if (scanRequested) processScanResults();
 
   bool currentlyLogging;
@@ -271,6 +429,9 @@ void WardrivingActivity::loop() {
   }
   if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
     stopLogging();
+#ifdef FREEINK_DEVICE_X4CLASSIC
+    bridge.stop();
+#endif
     finish();
     return;
   }
@@ -279,7 +440,11 @@ void WardrivingActivity::loop() {
     RenderLock lock;
     currentlyLogging = logging;
   }
-  if (currentlyLogging && !scanRequested && static_cast<uint32_t>(millis() - lastScanMs) >= SCAN_INTERVAL_MS) {
+  if (currentlyLogging && !scanRequested &&
+#ifdef FREEINK_DEVICE_X4CLASSIC
+      !bridge.isBleMode() &&
+#endif
+      static_cast<uint32_t>(millis() - lastScanMs) >= SCAN_INTERVAL_MS) {
     startScan();
   }
 }
@@ -294,25 +459,64 @@ void WardrivingActivity::render(RenderLock&&) {
 
   char subtitle[64];
   if (logging) {
-    snprintf(subtitle, sizeof(subtitle), tr(STR_WARDRIVE_LOGGING_COUNT), static_cast<unsigned>(networks.size()),
+#ifdef FREEINK_DEVICE_X4CLASSIC
+    snprintf(subtitle, sizeof(subtitle), tr(STR_WARDRIVE_GO_LOGGING_COUNT), static_cast<unsigned>(logged.size()),
              static_cast<unsigned>(scanCount));
+#else
+    snprintf(subtitle, sizeof(subtitle), tr(STR_WARDRIVE_LOGGING_COUNT), static_cast<unsigned>(logged.size()),
+             static_cast<unsigned>(scanCount));
+#endif
   } else {
-    snprintf(subtitle, sizeof(subtitle), tr(STR_WARDRIVE_STOPPED_COUNT), static_cast<unsigned>(networks.size()));
+#ifdef FREEINK_DEVICE_X4CLASSIC
+    snprintf(subtitle, sizeof(subtitle), tr(STR_WARDRIVE_GO_STOPPED_COUNT), static_cast<unsigned>(logged.size()));
+#else
+    snprintf(subtitle, sizeof(subtitle), tr(STR_WARDRIVE_STOPPED_COUNT), static_cast<unsigned>(logged.size()));
+#endif
   }
   GUI.drawHeader(renderer, Rect{0, metrics.topPadding, pageWidth, metrics.headerHeight}, tr(STR_WARDRIVE_TITLE),
                  subtitle);
 
-  const int topLineHeight = filename.empty() ? 18 : 36;
+  int topLineHeight = filename.empty() ? 18 : 36;
   if (!filename.empty()) {
     renderer.drawText(SMALL_FONT_ID, metrics.contentSidePadding, contentTop,
                       (std::string(tr(STR_WARDRIVE_LOG_FILE)) + filename).c_str());
   }
+#ifdef FREEINK_DEVICE_X4CLASSIC
+  renderer.drawText(SMALL_FONT_ID, metrics.contentSidePadding, contentTop + (filename.empty() ? 0 : 18),
+                    tr(STR_WARDRIVE_GO_GPS_NOTE));
+  const char* bridgeStatus = bridgeError              ? tr(STR_WARDRIVE_GO_ERROR)
+                             : bridgeWaitingForTurner ? tr(STR_WARDRIVE_GO_TURNER_BUSY)
+                             : bridgeInitPending      ? tr(STR_WARDRIVE_GO_STARTING)
+                             : bridge.isBleMode()     ? !logging                      ? tr(STR_WARDRIVE_GO_BLE_READY)
+                                                        : WardriveGoBridge::DUAL_SCAN ? tr(STR_WARDRIVE_GO_DUAL_MODE)
+                                                        : bridge.isBleScanning()      ? tr(STR_WARDRIVE_GO_BLE_MODE)
+                                                                                      : tr(STR_WARDRIVE_GO_BLE_WAIT)
+                                 : bridge.isConnected() ? tr(STR_WARDRIVE_GO_CONNECTED)
+                                                      : tr(STR_WARDRIVE_GO_ADVERTISING);
+  renderer.drawText(SMALL_FONT_ID, metrics.contentSidePadding, contentTop + topLineHeight, bridgeStatus);
+  topLineHeight += 18;
+  if (logging && bridge.isBleMode()) {
+    char bleLine[64];
+    snprintf(bleLine, sizeof(bleLine), tr(STR_WARDRIVE_GO_BLE_LAST_SCAN),
+             static_cast<unsigned>(bridge.lastBleScanSeen()), static_cast<unsigned>(bridge.lastBleScanDropped()));
+    renderer.drawText(SMALL_FONT_ID, metrics.contentSidePadding, contentTop + topLineHeight, bleLine);
+    topLineHeight += 18;
+  }
+#else
   renderer.drawText(SMALL_FONT_ID, metrics.contentSidePadding, contentTop + (filename.empty() ? 0 : 18),
                     tr(STR_WARDRIVE_NO_GPS_NOTE));
+#endif
 
   if (networks.empty()) {
-    renderer.drawCenteredText(UI_10_FONT_ID, pageHeight / 2,
-                              logging ? tr(STR_WARDRIVE_SCANNING) : tr(STR_WARDRIVE_START_HINT));
+#ifdef FREEINK_DEVICE_X4CLASSIC
+    const char* emptyText = logging && bridge.isBleMode() ? bridge.isBleScanning() ? tr(STR_WARDRIVE_GO_BLE_SCANNING)
+                                                                                   : tr(STR_WARDRIVE_GO_BLE_WAIT)
+                            : logging ? tr(STR_WARDRIVE_SCANNING)
+                                                          : tr(STR_WARDRIVE_START_HINT);
+#else
+    const char* emptyText = logging ? tr(STR_WARDRIVE_SCANNING) : tr(STR_WARDRIVE_START_HINT);
+#endif
+    renderer.drawCenteredText(UI_10_FONT_ID, pageHeight / 2, emptyText);
   } else {
     recon::drawScrollList(
         renderer, contentTop + topLineHeight, contentHeight - topLineHeight - 20, static_cast<int>(networks.size()),

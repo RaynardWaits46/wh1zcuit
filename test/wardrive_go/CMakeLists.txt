@@ -1,0 +1,4 @@
+add_executable(wardrive_go_test WardriveGoProtocolTest.cpp)
+target_link_libraries(wardrive_go_test PRIVATE GTest::gtest_main crosspoint_test_common)
+target_include_directories(wardrive_go_test PRIVATE ${REPO_ROOT}/src)
+gtest_discover_tests(wardrive_go_test)

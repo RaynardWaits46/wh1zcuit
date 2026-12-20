@@ -1,9 +1,9 @@
 # Project Vision & Scope: CrossPoint Reader
 
 The criteria below govern contributions to upstream CrossPoint Reader. Wh1zcuit
-(this fork) keeps its own product scope in its README: a defense and SOC-focused
-tool set with no attack tools. Apply the upstream criteria when preparing a change
-for submission to CrossPoint Reader.
+(this fork) keeps its own product scope in its README: reconnaissance, defense,
+diagnostics, and authorized active tests. Apply the upstream criteria when preparing
+a change for submission to CrossPoint Reader.
 
 The goal of CrossPoint Reader is to create an efficient, open-source reading experience for ESP32-based e-reader devices. Xteink hardware (X3, X4) is where the project started and remains a primary target, but CrossPoint is explicitly broadening to support the wider ecosystem of small ESP32 e-ink readers. We believe a dedicated e-reader should do one thing exceptionally well: **facilitate focused reading.**
 

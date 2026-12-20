@@ -11,12 +11,15 @@
 #include "MappedInputManager.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "offense/BleSpamActivity.h"
+#include "offense/CaptivePortalActivity.h"
 #include "recon/ApHistoryActivity.h"
 #include "recon/BleProximityActivity.h"
 #include "recon/BleScannerActivity.h"
 #include "recon/CipherActivity.h"
 #include "recon/CrowdDensityActivity.h"
 #include "recon/DeauthDetectorActivity.h"
+#include "recon/DeautherActivity.h"
 #include "recon/DeviceFingerprintActivity.h"
 #include "recon/DnsLookupActivity.h"
 #include "recon/GhostActivity.h"
@@ -178,9 +181,16 @@ void AppsMenuActivity::openCategory(int index) {
       entries.push_back(AppCategoryActivity::App(tr(STR_PERIMETER_TITLE), tr(STR_PERIMETER_DESC), Wifi, [this] {
         activityManager.pushActivity(std::make_unique<PerimeterWatchActivity>(renderer, mappedInput));
       }));
-      entries.push_back(AppCategoryActivity::App(tr(STR_WARDRIVE_TITLE), tr(STR_WARDRIVE_DESC), Wifi, [this] {
-        activityManager.pushActivity(std::make_unique<WardrivingActivity>(renderer, mappedInput));
-      }));
+      {
+#ifdef FREEINK_DEVICE_X4CLASSIC
+        const char* wardriveDescription = tr(STR_WARDRIVE_GO_DESC);
+#else
+        const char* wardriveDescription = tr(STR_WARDRIVE_DESC);
+#endif
+        entries.push_back(AppCategoryActivity::App(tr(STR_WARDRIVE_TITLE), wardriveDescription, Wifi, [this] {
+          activityManager.pushActivity(std::make_unique<WardrivingActivity>(renderer, mappedInput));
+        }));
+      }
       entries.push_back(
           AppCategoryActivity::App(tr(STR_SIGNAL_TRIANGULATION), "Locate an AP by signal strength", Wifi, [this] {
             activityManager.pushActivity(std::make_unique<SignalTriangulationActivity>(renderer, mappedInput));
@@ -190,6 +200,15 @@ void AppsMenuActivity::openCategory(int index) {
       entries.push_back(AppCategoryActivity::App(
           tr(STR_HOST_SCANNER), "Sweep the LAN for hosts and open ports", Wifi,
           [this] { activityManager.pushActivity(std::make_unique<HostScannerActivity>(renderer, mappedInput)); }));
+      entries.push_back(AppCategoryActivity::App(tr(STR_DEAUTHER_TITLE), tr(STR_DEAUTHER_DESC), Wifi, [this] {
+        activityManager.pushActivity(std::make_unique<DeautherActivity>(renderer, mappedInput));
+      }));
+      entries.push_back(AppCategoryActivity::App(
+          tr(STR_CAPTIVE_PORTAL_TITLE), tr(STR_CAPTIVE_PORTAL_DESC), Wifi,
+          [this] { activityManager.pushActivity(std::make_unique<CaptivePortalActivity>(renderer, mappedInput)); }));
+      entries.push_back(AppCategoryActivity::App(tr(STR_BLE_SPAM_TITLE), tr(STR_BLE_SPAM_DESC), Hotspot, [this] {
+        activityManager.pushActivity(std::make_unique<BleSpamActivity>(renderer, mappedInput));
+      }));
       break;
     case 2:  // DEFENSE (milestone 4+)
       entries.push_back(AppCategoryActivity::App(tr(STR_GHOST_MODE), "MAC randomize, RF kill, wipe", Settings, [this] {
