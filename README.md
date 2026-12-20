@@ -1,8 +1,8 @@
 # Wh1zcuit
 
-WH1ZW1T's defense and SOC-focused custom firmware for the Xteink X4C e-ink device, built on CrossPoint. Wh1zcuit is an independent project and isn't affiliated with Biscuit or CrossPoint.
+Wh1zcuit is WH1ZW1T's Xteink X4C firmware, built on [CrossPoint Reader](https://github.com/crosspoint-reader/crosspoint-reader). Many of its security tools adapt [Yattsu's Biscuit](https://github.com/yattsu/biscuit) for the X4C's ESP32-S3, buttons, and current CrossPoint codebase. This is an independent project, not an official CrossPoint or Biscuit release.
 
-Most ESP32 "hacker gadget" firmware leans offensive: deauthers, evil twins, beacon spam. I went the other way. This build turns the X4C into a blue-team pocket tool for detection, personal security, and network diagnostics. It ships no attack tools. If you spend your day defending networks instead of attacking them, this is the loadout for that.
+It combines radio reconnaissance, defensive checks, network diagnostics, and active assessment tools for lab and professional use. The disruptive tests sit behind on-device warnings and are for equipment you own or have permission to test.
 
 ## What it runs on
 
@@ -10,7 +10,14 @@ The Xteink X4C is an ESP32-S3 e-reader: an 800x480 black-and-white e-ink screen,
 
 ## The tiles
 
-Organized by category. The focus here is DEFENSE and TOOLS.
+Organized by category.
+
+### RECON
+| Tile | What it does |
+|------|--------------|
+| Wardriving | Logs nearby Wi-Fi access points to SD and streams Wi-Fi and BLE sightings to Wardrive Go over Bluetooth; the phone supplies location for its map and export |
+
+The Wardrive Go bridge reports channels 1 through 11 to the phone. The reader's SD log can include networks on other supported channels. The bridge can alternate Wi-Fi sweeps and BLE scans when Wardrive Go selects Bluetooth mode. See [Wardrive Go setup and limits](docs/wardrive-go-bridge.md).
 
 ### DEFENSE
 | Tile | What it does |
@@ -39,11 +46,17 @@ Organized by category. The focus here is DEFENSE and TOOLS.
 | QR Generator | Encode text or URLs, with a saved-links list |
 | mDNS Browser | Discover LAN services by type, with CSV export |
 
-This port adds RECON, DEFENSE, COMMS, and TOOLS tiles to the CrossPoint reader, plus Host Scanner.
+### OFFENSE
+| Tile | What it does |
+|------|--------------|
+| Host Scanner | Sweeps a LAN for hosts and open ports |
+| Deauther | Tests client disconnection on one selected Wi-Fi AP channel |
+| Captive Portal | Serves a chosen HTML page from SD on a local test AP and logs submitted fields to SD |
+| BLE Spam | Runs Apple Actions, Android Fast Pair, Windows Swift Pair, and Samsung Buds advertisement tests |
 
 ## Active testing tools
 
-This build has no deauther, evil-twin, captive-portal, beacon-flood, or BLE-spam tools. The OFFENSE menu holds one tool, Host Scanner, which sweeps your LAN for hosts and open ports. Run it only on networks you own or have explicit permission to test.
+Deauther, Captive Portal, and BLE Spam show an authorization warning before starting. Use these tools only on networks and devices you own or have explicit permission to test. Captive Portal stores form values in plaintext on the SD card; use synthetic credentials. The current build does not include Beacon Flood or SSID Clone. See [Deauther](docs/deauther.md), [Captive Portal](docs/captive-portal.md), and [BLE Spam](docs/ble-spam.md) for behavior and limits.
 
 ## Install
 
@@ -231,9 +244,9 @@ Not covered by host tests: real NVS readback and real SD folder listing. Those a
 | Dev `x4c` on the reader: hold Down, press Power | SD firmware picker opens | Pass. The picker has no way back out (it replaces startup routing); power-cycle to leave. Dev builds only. |
 | Release candidate on the reader: Settings, and Down + Power | No SD item; normal boot | Pass on `x4c-gh_release` at `bfcc24d1`, installed from flasher candidate `flash-fwbfcc24d1-sitef8a6f547` (Ian, Dec 13). Still absent after an erase-checked install. App0 read-back matched the shipped app (`f76d950f…339f`). |
 
-### Attack tools removed from the public build, Dec 13, 2026
+### Previous public release: attack tools absent, Dec 13, 2026
 
-Deauther, Captive Portal, and the BLE Spam and BLE Beacon placeholders were deleted, along with their strings, their test, and the raw-frame Wi-Fi helper only the Deauther used. Host Scanner stays. The full version is archived privately.
+The Dec 13 release removed Deauther, Captive Portal, and the BLE Spam and BLE Beacon placeholders, along with their strings, tests, and the raw-frame Wi-Fi helper. The checks below describe that release, not the current source.
 
 | Check | Expected | Result |
 |-------|----------|--------|
@@ -245,7 +258,9 @@ Deauther, Captive Portal, and the BLE Spam and BLE Beacon placeholders were dele
 
 ## Credit and license
 
-Built on CrossPoint's X4C reader support, with tools adapted from yattsu's Biscuit firmware for the X4C's buttons and e-ink screen. Licensed under GPLv3 to match the upstream base. See individual source files for attribution.
+[CrossPoint Reader](https://github.com/crosspoint-reader/crosspoint-reader) and its contributors provide the e-reader base and X4C hardware support, using the FreeInk SDK. [Yattsu's Biscuit](https://github.com/yattsu/biscuit) and its contributors provided the feature designs and original implementations behind many of the RECON, DEFENSE, TOOLS, and OFFENSE tiles. This fork adapts that work to current CrossPoint on the ESP32-S3. [ESP32 Marauder](https://github.com/justcallmekoko/ESP32Marauder) by Just Call Me Koko informed BLE Spam's Apple Actions mode. Network Guard and the Wardrive Go bridge are additions in this fork.
+
+Upstream files retain their own licenses. The combined firmware executable is distributed under GPLv3 because it includes wolfSSL; see [firmware license notes](licenses/README.md) and the license bundled with each flasher release.
 
 ## About
 
