@@ -1,8 +1,8 @@
 # Wh1zcuit
 
-WH1ZW1T's security-testing firmware for the Xteink X4C e-ink device, built on CrossPoint. Wh1zcuit is an independent project and isn't affiliated with Biscuit or CrossPoint.
+Wh1zcuit is WH1ZW1T's Xteink X4C firmware, built on [CrossPoint Reader](https://github.com/crosspoint-reader/crosspoint-reader). Many of its security tools adapt [Yattsu's Biscuit](https://github.com/yattsu/biscuit) for the X4C's ESP32-S3, buttons, and current CrossPoint codebase. This is an independent project, not an official CrossPoint or Biscuit release.
 
-Wh1zcuit combines radio reconnaissance, defensive checks, network diagnostics, and active tests on the X4C. The disruptive tests sit behind on-device warnings and are for equipment you own or have permission to test.
+It combines radio reconnaissance, defensive checks, network diagnostics, and active assessment tools for lab and professional use. The disruptive tests sit behind on-device warnings and are for equipment you own or have permission to test.
 
 ## What it runs on
 
@@ -258,7 +258,9 @@ The Dec 13 release removed Deauther, Captive Portal, and the BLE Spam and BLE Be
 
 ## Credit and license
 
-Built on CrossPoint's X4C reader support, with tools adapted from yattsu's Biscuit firmware for the X4C's buttons and e-ink screen. Licensed under GPLv3 to match the upstream base. See individual source files for attribution.
+[CrossPoint Reader](https://github.com/crosspoint-reader/crosspoint-reader) and its contributors provide the e-reader base and X4C hardware support, using the FreeInk SDK. [Yattsu's Biscuit](https://github.com/yattsu/biscuit) and its contributors provided the feature designs and original implementations behind many of the RECON, DEFENSE, TOOLS, and OFFENSE tiles. This fork adapts that work to current CrossPoint on the ESP32-S3. [ESP32 Marauder](https://github.com/justcallmekoko/ESP32Marauder) by Just Call Me Koko informed BLE Spam's Apple Actions mode. Network Guard and the Wardrive Go bridge are additions in this fork.
+
+Upstream files retain their own licenses. The combined firmware executable is distributed under GPLv3 because it includes wolfSSL; see [firmware license notes](licenses/README.md) and the license bundled with each flasher release.
 
 ## About
 
